@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Belege</title>
+<meta name="theme-color" content="#2456d6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#151618);--ink:light-dark(#1d1e20,#eceae6);--mut:light-dark(#62656b,#a3a6ab);--line:light-dark(#dcdcd8,#33353a);--card:light-dark(#f4f4f1,#1e2023);--acc:#2456d6;--ok:light-dark(#1e6b3a,#7fd39b);--err:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:18px 16px 48px}
+h1{font-size:28px;line-height:1.1;margin:4px 0 16px}
+.big{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:72px;border:0;border-radius:14px;background:var(--acc);color:#fff;font:600 21px system-ui,sans-serif;cursor:pointer}
+.big input{position:absolute;opacity:0;width:1px;height:1px}
+.big.send{background:var(--ink);color:var(--bg);margin-top:14px}
+.big:disabled{opacity:.4}
+.prev{display:none;margin-top:14px;padding:12px;background:var(--card);border-radius:12px}
+.prev.on{display:block}
+.prev img{display:block;width:100%;max-height:52vh;object-fit:contain;border-radius:4px}
+.msg{margin-top:12px;min-height:1.5em;font-size:16px}.msg.ok{color:var(--ok)}.msg.err{color:var(--err)}
+.small{display:block;width:100%;margin-top:8px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:500 16px system-ui,sans-serif}
+details{margin-top:26px;border-top:1px solid var(--line);padding-top:14px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+label{display:block;font-size:15px;color:var(--mut);margin-top:10px}
+input.t{display:block;width:100%;margin-top:4px;min-height:46px;padding:10px 12px;font:16px system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.addr{margin-top:14px;padding:12px;border-radius:10px;background:var(--card);font-size:15px}
+.addr b{word-break:break-all}
+ol{padding-left:20px;color:var(--mut);font-size:15px}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;vertical-align:-3px;margin-right:6px}
+@keyframes r{to{transform:rotate(1turn)}}
+</style>
+</head>
+<body>
+<main>
+<h1>Kaufbeleg senden</h1>
+<label class="big" id="shotLbl"><span id="shotTxt">Beleg fotografieren</span><input type="file" id="photo" accept="image/*" capture="environment"></label>
+<div class="prev" id="prev"><img id="img" alt="Zugeschnittener Beleg">
+  <button class="small" id="undo" hidden>Zuschnitt falsch? Ganzes Foto verwenden</button></div>
+<button class="big send" id="send" disabled>An Das Programm senden</button>
+<div class="msg" id="msg"></div>
+<div class="addr" id="addrBox">Empfänger: <b id="addrShow">noch nicht eingetragen</b> <button class="small" id="copy">Adresse kopieren</button></div>
+
+<details id="set">
+<summary>Einstellungen</summary>
+<label>Adresse des Rechnungseingang-Postfachs<input class="t" id="inbox" type="email" inputmode="email" autocomplete="email" placeholder="z. B. belege@ihre-firma.de"></label>
+<ol>
+<li>„Beleg fotografieren“ antippen. Der Beleg wird automatisch zugeschnitten.</li>
+<li>„An Das Programm senden“ antippen, Ihr Mail-Programm wählen.</li>
+<li>Empfänger eintragen (das Mail-Programm schlägt ihn nach dem ersten Mal vor) und senden.</li>
+</ol>
+<p style="font-size:14px;color:var(--mut)">Alles läuft nur auf diesem Handy. Fotos werden nirgends hochgeladen außer per Ihrer E-Mail.</p>
+</details>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+let jpeg=null,imgW=0,imgH=0,fullCanvas=null,stamp=null;
+function msg(t,k,busy){const m=$("msg");m.className="msg"+(k?" "+k:"");m.textContent="";if(busy){const s=document.createElement("span");s.className="spin";m.append(s)}m.append(t)}
+// ---- Automatischer Zuschnitt auf den Beleg ----
+async function loadCanvas(file,max){
+  const url=URL.createObjectURL(file);
+  const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=url});
+  const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+  const c=document.createElement("canvas");c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
+  const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+  URL.revokeObjectURL(url);return c;
+}
+function canvasJpeg(c){return new Promise(ok=>c.toBlob(ok,"image/jpeg",0.82))}
+function hull(pts){pts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);const lo=[],up=[];
+  for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
+  for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
+  lo.pop();up.pop();return lo.concat(up)}
+function polyArea(q){let a=0;for(let i=0;i<q.length;i++){const p=q[i],n=q[(i+1)%q.length];a+=p[0]*n[1]-n[0]*p[1]}return Math.abs(a)/2}
+function components(mask,w,h){
+  const lab=new Int32Array(w*h).fill(-1),comps=[],st=new Int32Array(w*h);
+  for(let s=0;s<w*h;s++){if(!mask[s]||lab[s]>=0)continue;const id=comps.length;let n=0,top=0,minx=w,maxx=0,miny=h,maxy=0;st[top++]=s;lab[s]=id;
+    while(top){const i=st[--top];n++;const x=i%w,y=(i/w)|0;if(x<minx)minx=x;if(x>maxx)maxx=x;if(y<miny)miny=y;if(y>maxy)maxy=y;
+      if(x>0&&mask[i-1]&&lab[i-1]<0){lab[i-1]=id;st[top++]=i-1}if(x<w-1&&mask[i+1]&&lab[i+1]<0){lab[i+1]=id;st[top++]=i+1}
+      if(y>0&&mask[i-w]&&lab[i-w]<0){lab[i-w]=id;st[top++]=i-w}if(y<h-1&&mask[i+w]&&lab[i+w]<0){lab[i+w]=id;st[top++]=i+w}}
+    comps.push({id,n,minx,maxx,miny,maxy})}
+  return {lab,comps}}
+function morph(m,w,h,dil){const o=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=dil?0:1;
+  for(let dy=-1;dy<=1&&(dil?!v:v);dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;const b=X<0||Y<0||X>=w||Y>=h?0:m[Y*w+X];if(dil&&b){v=1;break}if(!dil&&!b){v=0;break}}
+  o[y*w+x]=v}return o}
+function detectQuad(src){
+  const S=360,k=Math.min(1,S/Math.max(src.width,src.height)),w=Math.round(src.width*k),h=Math.round(src.height*k);
+  const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");g.filter="blur(1.5px)";g.drawImage(src,0,0,w,h);
+  const d=g.getImageData(0,0,w,h).data,gray=new Uint8Array(w*h),hist=new Array(256).fill(0);
+  for(let i=0;i<w*h;i++){const v=(d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114)|0;gray[i]=v;hist[v]++}
+  // Otsu
+  const otsu=(lo,hi)=>{let sum=0,tot=0;for(let i=lo;i<=hi;i++){sum+=i*hist[i];tot+=hist[i]}let sB=0,wB=0,best=0,t=(lo+hi)>>1;
+    for(let i=lo;i<=hi;i++){wB+=hist[i];if(!wB)continue;const wF=tot-wB;if(!wF)break;sB+=i*hist[i];const mB=sB/wB,mF=(sum-sB)/wF,b=wB*wF*(mB-mF)**2;if(b>best){best=b;t=i}}return t};
+  const t1=otsu(0,255),t2=otsu(t1+1,255);
+  let bestQ=null;
+  for(const [bright,t] of [[true,t1],[true,t2],[false,t1]]){
+    let m=new Uint8Array(w*h);for(let i=0;i<w*h;i++)m[i]=bright?gray[i]>t:gray[i]<=t;
+    m=morph(morph(m,w,h,true),w,h,false);m=morph(morph(m,w,h,false),w,h,true);
+    const {lab,comps}=components(m,w,h);
+    comps.sort((a,b)=>b.n-a.n);
+    for(const cp of comps.slice(0,3)){
+      const frac=cp.n/(w*h);if(frac<0.06||frac>0.97)continue;
+      const touches=(cp.minx<=1)+(cp.maxx>=w-2)+(cp.miny<=1)+(cp.maxy>=h-2);if(touches>=4&&frac>0.6)continue;
+      const pts=[];for(let y=cp.miny;y<=cp.maxy;y++){let a=-1,b=-1;for(let x=cp.minx;x<=cp.maxx;x++)if(lab[y*w+x]===cp.id){if(a<0)a=x;b=x}if(a>=0){pts.push([a,y]);pts.push([b+1,y])}}
+      const H=hull(pts);if(H.length<4)continue;
+      // Viereck mit größter Fläche aus den Hüllpunkten
+      const idx=[0,1,2,3].map(j=>{const f=[p=>-(p[0]+p[1]),p=>p[0]-p[1],p=>p[0]+p[1],p=>p[1]-p[0]][j];let bi=0;H.forEach((p,i)=>{if(f(p)>f(H[bi]))bi=i});return bi});
+      for(let r=0;r<4;r++)for(let j=0;j<4;j++){let ba=polyArea(idx.map(i=>H[i]));for(let i=0;i<H.length;i++){const t2=idx.slice();t2[j]=i;const a=polyArea(t2.map(q=>H[q]));if(a>ba){ba=a;idx[j]=i}}}
+      let q=idx.map(i=>H[i]);const qa=polyArea(q);
+      if(qa/polyArea(H)<0.85||qa<0.06*w*h)continue;
+      const cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4;
+      q.sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));
+      let s0=0;q.forEach((p,i)=>{if(p[0]+p[1]<q[s0][0]+q[s0][1])s0=i});q=q.slice(s0).concat(q.slice(0,s0));
+      q=q.map(p=>[Math.min(src.width,Math.max(0,(cx+(p[0]-cx)*1.01)/k)),Math.min(src.height,Math.max(0,(cy+(p[1]-cy)*1.01)/k))]);
+      if(!bestQ||qa>bestQ.a)bestQ={q,a:qa};
+      break;
+    }
+    if(bestQ)break;
+  }
+  if(!bestQ)return null;
+  if(bestQ.a>0.93*w*h)return null; // Beleg füllt fast das ganze Bild: nichts zu schneiden
+  return bestQ.q;
+}
+function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;[A[i],A[p]]=[A[p],A[i]];[b[i],b[p]]=[b[p],b[i]];
+  for(let r=i+1;r<n;r++){const f=A[r][i]/A[i][i];for(let c=i;c<n;c++)A[r][c]-=f*A[i][c];b[r]-=f*b[i]}}
+  const x=new Array(n);for(let i=n-1;i>=0;i--){let s=b[i];for(let c=i+1;c<n;c++)s-=A[i][c]*x[c];x[i]=s/A[i][i]}return x}
+function warp(src,q){
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  let W=(dist(q[0],q[1])+dist(q[3],q[2]))/2,H=(dist(q[0],q[3])+dist(q[1],q[2]))/2;
+  const k=Math.min(1,2000/Math.max(W,H));W=Math.round(W*k);H=Math.round(H*k);
+  const dst=[[0,0],[W,0],[W,H],[0,H]],A=[],b=[];
+  for(let i=0;i<4;i++){const [u,v]=dst[i],[x,y]=q[i];A.push([u,v,1,0,0,0,-u*x,-v*x]);b.push(x);A.push([0,0,0,u,v,1,-u*y,-v*y]);b.push(y)}
+  const m=solve(A,b);
+  const sd=src.getContext("2d").getImageData(0,0,src.width,src.height),sp=sd.data,sw=src.width,sh=src.height;
+  const out=document.createElement("canvas");out.width=W;out.height=H;const og=out.getContext("2d"),od=og.createImageData(W,H),op=od.data;
+  for(let v=0;v<H;v++)for(let u=0;u<W;u++){const z=m[6]*u+m[7]*v+1,x=(m[0]*u+m[1]*v+m[2])/z,y=(m[3]*u+m[4]*v+m[5])/z;
+    const x0=Math.max(0,Math.min(sw-2,Math.floor(x))),y0=Math.max(0,Math.min(sh-2,Math.floor(y))),fx=Math.min(1,Math.max(0,x-x0)),fy=Math.min(1,Math.max(0,y-y0));
+    const i00=(y0*sw+x0)*4,i10=i00+4,i01=i00+sw*4,i11=i01+4,o=(v*W+u)*4;
+    for(let c=0;c<3;c++)op[o+c]=(sp[i00+c]*(1-fx)+sp[i10+c]*fx)*(1-fy)+(sp[i01+c]*(1-fx)+sp[i11+c]*fx)*fy;op[o+3]=255}
+  og.putImageData(od,0,0);return out;
+}
+// Einfaches PDF (eine A4-Seite mit dem Foto)
+async function makePdf(){
+  const img=new Uint8Array(await jpeg.arrayBuffer());
+  const pw=595.28,ph=841.89,m=24,s=Math.min((pw-2*m)/imgW,(ph-2*m)/imgH);
+  const dw=(imgW*s).toFixed(2),dh=(imgH*s).toFixed(2),dx=((pw-imgW*s)/2).toFixed(2),dy=((ph-imgH*s)/2).toFixed(2);
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const add=x=>{const b=typeof x==="string"?enc.encode(x):x;parts.push(b);len+=b.length};
+  add("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  const content=`q ${dw} 0 0 ${dh} ${dx} ${dy} cm /Im0 Do Q`;
+  const objs=[
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`,
+    null,
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
+  ];
+  objs.forEach((o,i)=>{offs.push(len);add(`${i+1} 0 obj\n`);
+    if(o===null){add(`<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.length} >>\nstream\n`);add(img);add("\nendstream")}else add(o);
+    add("\nendobj\n")});
+  const x=len;add(`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`);
+  offs.forEach(o=>add(String(o).padStart(10,"0")+" 00000 n \n"));
+  add(`trailer\n<< /Size ${objs.length+1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`);
+  const out=new Uint8Array(len);let p=0;for(const b of parts){out.set(b,p);p+=b.length}
+  return out;
+}
+
+const IK="belege-postfach";
+function addr(){return $("inbox").value.trim()}
+function showAddr(){$("addrShow").textContent=addr()||"noch nicht eingetragen";if(!addr())$("set").open=true}
+try{$("inbox").value=localStorage.getItem(IK)||""}catch(e){}
+$("inbox").addEventListener("input",()=>{try{localStorage.setItem(IK,addr())}catch(e){}showAddr()});
+showAddr();
+function name(){const d=stamp||new Date(),p=n=>String(n).padStart(2,"0");return `Kaufbeleg_${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`}
+async function useCanvas(c,cropped){
+  jpeg=await canvasJpeg(c);imgW=c.width;imgH=c.height;
+  $("img").src=URL.createObjectURL(jpeg);$("prev").classList.add("on");$("undo").hidden=!cropped;$("send").disabled=false;
+}
+$("photo").addEventListener("change",async ev=>{
+  const f=ev.target.files&&ev.target.files[0];if(!f)return;
+  msg("Beleg wird zugeschnitten …","",true);stamp=new Date();
+  let full;try{full=await loadCanvas(f,2400)}catch(e){msg("Foto konnte nicht gelesen werden.","err");return}
+  fullCanvas=full;let out=full,cropped=false;
+  try{const q=detectQuad(full);if(q){out=warp(full,q);cropped=true}}catch(e){}
+  if(!cropped&&Math.max(full.width,full.height)>1800){const k=1800/Math.max(full.width,full.height),c=document.createElement("canvas");c.width=Math.round(full.width*k);c.height=Math.round(full.height*k);c.getContext("2d").drawImage(full,0,0,c.width,c.height);out=c}
+  await useCanvas(out,cropped);ev.target.value="";
+  $("shotTxt").textContent="Neues Foto";
+  msg(cropped?"Zugeschnitten. Jetzt senden.":"Kein Rand erkannt, ganzes Foto wird gesendet.","ok");
+});
+$("undo").addEventListener("click",async()=>{if(fullCanvas){await useCanvas(fullCanvas,false);msg("Ganzes Foto wird verwendet.","ok")}});
+$("send").addEventListener("click",async()=>{
+  if(!jpeg)return;
+  const pdf=await makePdf(),file=new File([pdf],name()+".pdf",{type:"application/pdf"});
+  const data={files:[file],title:name().replace(/_/g," "),text:"Kaufbeleg für Das Programm"};
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share(data);msg("An das Mail-Programm übergeben. Empfänger prüfen und senden.","ok")}
+    catch(e){if(e&&e.name==="AbortError")msg("Abgebrochen.","err");else msg("Teilen nicht möglich: "+(e&&e.message||e),"err")}
+  }else{
+    const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;document.body.append(a);a.click();a.remove();
+    msg("Dieses Gerät kann nicht teilen. Das PDF wurde gespeichert, bitte von Hand anhängen.","err");
+  }
+});
+$("copy").addEventListener("click",async()=>{if(!addr()){$("set").open=true;$("inbox").focus();return}try{await navigator.clipboard.writeText(addr());msg("Adresse kopiert.","ok")}catch(e){msg("Kopieren nicht möglich.","err")}});
+}
+</script>
+</body>
+</html>
