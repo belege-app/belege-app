@@ -70,7 +70,7 @@ async function loadCanvas(file,max){
   const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
   URL.revokeObjectURL(url);return c;
 }
-function canvasJpeg(c){return new Promise(ok=>c.toBlob(ok,"image/jpeg",0.82))}
+function canvasJpeg(c){const M=1500,k=Math.min(1,M/Math.max(c.width,c.height));let o=c;if(k<1){o=document.createElement("canvas");o.width=Math.round(c.width*k);o.height=Math.round(c.height*k);const g=o.getContext("2d");g.imageSmoothingQuality="high";g.drawImage(c,0,0,o.width,o.height)}imgW=o.width;imgH=o.height;return new Promise(ok=>o.toBlob(ok,"image/jpeg",0.72))}
 function hull(pts){pts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);const lo=[],up=[];
   for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
   for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
@@ -181,13 +181,13 @@ $("inbox").addEventListener("input",()=>{try{localStorage.setItem(IK,addr())}cat
 showAddr();
 function name(){const d=stamp||new Date(),p=n=>String(n).padStart(2,"0");return `Kaufbeleg_${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`}
 async function useCanvas(c,cropped){
-  jpeg=await canvasJpeg(c);imgW=c.width;imgH=c.height;
+  jpeg=await canvasJpeg(c);
   $("img").src=URL.createObjectURL(jpeg);$("prev").classList.add("on");$("undo").hidden=!cropped;$("send").disabled=false;
 }
 $("photo").addEventListener("change",async ev=>{
   const f=ev.target.files&&ev.target.files[0];if(!f)return;
   msg("Beleg wird zugeschnitten …","",true);stamp=new Date();
-  let full;try{full=await loadCanvas(f,2400)}catch(e){msg("Foto konnte nicht gelesen werden.","err");return}
+  let full;try{full=await loadCanvas(f,2000)}catch(e){msg("Foto konnte nicht gelesen werden.","err");return}
   fullCanvas=full;let out=full,cropped=false;
   try{const q=detectQuad(full);if(q){out=warp(full,q);cropped=true}}catch(e){}
   if(!cropped&&Math.max(full.width,full.height)>1800){const k=1800/Math.max(full.width,full.height),c=document.createElement("canvas");c.width=Math.round(full.width*k);c.height=Math.round(full.height*k);c.getContext("2d").drawImage(full,0,0,c.width,c.height);out=c}
