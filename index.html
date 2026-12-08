@@ -46,17 +46,20 @@ ol{padding-left:20px;color:var(--mut);font-size:15px}
 
 <details id="set">
 <summary>Einstellungen</summary>
-<label>Adresse des Rechnungseingang-Postfachs<input class="t" id="inbox" type="email" inputmode="email" autocomplete="email" placeholder="z. B. belege@ihre-firma.de"></label>
+<label>Versand-Link (Google-Skript, endet auf /exec)<input class="t" id="url" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label>
+<label>Schlüssel<input class="t" id="key" autocomplete="off"></label>
+<label>Nur ohne Versand-Link: Adresse des Postfachs<input class="t" id="inbox" type="email" inputmode="email" autocomplete="email" placeholder="z. B. belege@ihre-firma.de"></label>
 <ol>
 <li>„Beleg fotografieren“ antippen. Der Beleg wird automatisch zugeschnitten.</li>
-<li>„An Das Programm senden“ antippen, Ihr Mail-Programm wählen.</li>
-<li>Empfänger eintragen (das Mail-Programm schlägt ihn nach dem ersten Mal vor) und senden.</li>
+<li>„An Das Programm senden“ antippen. Mit Versand-Link geht der Beleg direkt ab.</li>
+<li>Ohne Versand-Link öffnet sich das Mail-Programm, Empfänger eintragen und senden.</li>
 </ol>
-<p style="font-size:14px;color:var(--mut)">Alles läuft nur auf diesem Handy. Fotos werden nirgends hochgeladen außer per Ihrer E-Mail.</p>
+<p style="font-size:14px;color:var(--mut)">Die Einstellungen bleiben nur auf diesem Handy gespeichert. Der Beleg geht nur an Ihr eigenes Google-Skript bzw. Ihr Mail-Programm.</p>
 </details>
 </main>
 <script>
 {
+function b64(u8){let s="";for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
 const $=id=>document.getElementById(id);
 let jpeg=null,imgW=0,imgH=0,fullCanvas=null,stamp=null;
 function msg(t,k,busy){const m=$("msg");m.className="msg"+(k?" "+k:"");m.textContent="";if(busy){const s=document.createElement("span");s.className="spin";m.append(s)}m.append(t)}
@@ -170,8 +173,10 @@ async function makePdf(){
 
 const IK="belege-postfach";
 function addr(){return $("inbox").value.trim()}
-function showAddr(){$("addrShow").textContent=addr()||"noch nicht eingetragen";if(!addr())$("set").open=true}
-try{$("inbox").value=localStorage.getItem(IK)||""}catch(e){}
+function showAddr(){const d=direct();$("addrBox").hidden=!!d;$("addrShow").textContent=addr()||"noch nicht eingetragen";if(!d&&!addr())$("set").open=true}
+try{$("inbox").value=localStorage.getItem(IK)||"";$("url").value=localStorage.getItem("belege-url")||"";$("key").value=localStorage.getItem("belege-key")||""}catch(e){}
+for(const [id,k] of [["url","belege-url"],["key","belege-key"]])$(id).addEventListener("input",()=>{try{localStorage.setItem(k,$(id).value.trim())}catch(e){}showAddr()});
+function direct(){const u=$("url").value.trim();return /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(u)?u:null}
 $("inbox").addEventListener("input",()=>{try{localStorage.setItem(IK,addr())}catch(e){}showAddr()});
 showAddr();
 function name(){const d=stamp||new Date(),p=n=>String(n).padStart(2,"0");return `Kaufbeleg_${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`}
@@ -194,6 +199,18 @@ $("undo").addEventListener("click",async()=>{if(fullCanvas){await useCanvas(full
 $("send").addEventListener("click",async()=>{
   if(!jpeg)return;
   const pdf=await makePdf(),file=new File([pdf],name()+".pdf",{type:"application/pdf"});
+  const u=direct();
+  if(u){
+    $("send").disabled=true;msg("Wird gesendet …","",true);
+    try{
+      const r=await fetch(u,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({key:$("key").value.trim(),name:file.name,subject:name().replace(/_/g," "),pdf:b64(pdf)})});
+      let j=null;try{j=await r.json()}catch(e){}
+      if(j&&j.ok){msg("Gesendet. Das Programm holt den Beleg aus dem Postfach ab.","ok");jpeg=null;$("prev").classList.remove("on");$("shotTxt").textContent="Nächsten Beleg fotografieren";return}
+      msg("Nicht gesendet: "+(j&&j.error?j.error:"keine Antwort vom Google-Skript (HTTP "+r.status+")"),"err");
+    }catch(e){msg("Nicht gesendet: keine Verbindung zum Google-Skript. Internet prüfen und erneut senden.","err")}
+    finally{$("send").disabled=!jpeg}
+    return;
+  }
   const data={files:[file],title:name().replace(/_/g," "),text:"Kaufbeleg für Das Programm"};
   if(navigator.canShare&&navigator.canShare({files:[file]})){
     try{await navigator.share(data);msg("An das Mail-Programm übergeben. Empfänger prüfen und senden.","ok")}
