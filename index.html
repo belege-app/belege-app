@@ -42,17 +42,15 @@ ol{padding-left:20px;color:var(--mut);font-size:15px}
   <button class="small" id="undo" hidden>Zuschnitt falsch? Ganzes Foto verwenden</button></div>
 <button class="big send" id="send" disabled>An Das Programm senden</button>
 <div class="msg" id="msg"></div>
-<div class="addr" id="addrBox">Empfänger: <b id="addrShow">noch nicht eingetragen</b> <button class="small" id="copy">Adresse kopieren</button></div>
+<div class="addr" id="keyBox" hidden><b>Einmalig einrichten:</b> Schlüssel eintragen (steht in der Nachricht von Claude).<input class="t" id="key" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+<div hidden><b id="addrShow"></b><button id="copy"></button><input id="inbox"><div id="addrBox"></div></div>
 
 <details id="set">
 <summary>Einstellungen</summary>
 <label>Versand-Link (Google-Skript, endet auf /exec)<input class="t" id="url" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label>
-<label>Schlüssel<input class="t" id="key" autocomplete="off"></label>
-<label>Nur ohne Versand-Link: Adresse des Postfachs<input class="t" id="inbox" type="email" inputmode="email" autocomplete="email" placeholder="z. B. belege@ihre-firma.de"></label>
 <ol>
 <li>„Beleg fotografieren“ antippen. Der Beleg wird automatisch zugeschnitten.</li>
-<li>„An Das Programm senden“ antippen. Mit Versand-Link geht der Beleg direkt ab.</li>
-<li>Ohne Versand-Link öffnet sich das Mail-Programm, Empfänger eintragen und senden.</li>
+<li>„An Das Programm senden“ antippen. Der Beleg geht direkt ab.</li>
 </ol>
 <p style="font-size:14px;color:var(--mut)">Die Einstellungen bleiben nur auf diesem Handy gespeichert. Der Beleg geht nur an Ihr eigenes Google-Skript bzw. Ihr Mail-Programm.</p>
 </details>
@@ -173,11 +171,12 @@ async function makePdf(){
 
 const IK="belege-postfach";
 function addr(){return $("inbox").value.trim()}
-function showAddr(){const d=direct();$("addrBox").hidden=!!d;$("addrShow").textContent=addr()||"noch nicht eingetragen";if(!d&&!addr())$("set").open=true}
+function showAddr(){$("keyBox").hidden=!!$("key").value.trim()}
 try{const h=new URLSearchParams(location.hash.slice(1));if(h.get("url")&&h.get("key")){localStorage.setItem("belege-url",h.get("url"));localStorage.setItem("belege-key",h.get("key"));history.replaceState(null,"",location.pathname)}}catch(e){}
 try{$("inbox").value=localStorage.getItem(IK)||"";$("url").value=localStorage.getItem("belege-url")||"";$("key").value=localStorage.getItem("belege-key")||""}catch(e){}
 for(const [id,k] of [["url","belege-url"],["key","belege-key"]])$(id).addEventListener("input",()=>{try{localStorage.setItem(k,$(id).value.trim())}catch(e){}showAddr()});
-function direct(){const u=$("url").value.trim();return /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(u)?u:null}
+const DEF_URL="https://script.google.com/macros/s/AKfycbzanL6eEKwe4LhPipnKD_clG0Tl7JwCSPKI0FCx8x0zuc-q_WkXNfLx7U8sgVuKPy4WcQ/exec";
+function direct(){const u=$("url").value.trim()||DEF_URL;return /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(u)?u:null}
 $("inbox").addEventListener("input",()=>{try{localStorage.setItem(IK,addr())}catch(e){}showAddr()});
 showAddr();
 function name(){const d=stamp||new Date(),p=n=>String(n).padStart(2,"0");return `Kaufbeleg_${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`}
@@ -201,6 +200,7 @@ $("send").addEventListener("click",async()=>{
   if(!jpeg)return;
   const pdf=await makePdf(),file=new File([pdf],name()+".pdf",{type:"application/pdf"});
   const u=direct();
+  if(u&&!$("key").value.trim()){$("keyBox").hidden=false;$("key").focus();msg("Bitte zuerst den Schlüssel eintragen.","err");return}
   if(u){
     $("send").disabled=true;msg("Wird gesendet …","",true);
     try{
